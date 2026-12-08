@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagos Rift · Draft (ADMIN)</title>
+<script src="config.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:#050a2a;color:#fcfce4}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:12px 18px;background:#0a1646;border-bottom:2px solid #dca94a}
+h1{font-size:18px;margin:0}input,select,button{font:inherit;padding:8px 10px;border-radius:6px;border:1px solid #1d3d8f;background:#071347;color:#fcfce4}
+button{cursor:pointer;background:#dca94a;color:#0a1646;font-weight:700;border:0}button.g{background:#16275f;color:#fcfce4;border:1px solid #1d3d8f}button.r{background:#a8322d;color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}section{padding:14px 18px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#msg{padding:6px 18px;font-size:14px;color:#ffd478;min-height:26px}
+#board{display:grid;grid-template-columns:230px 1fr 230px;gap:14px;align-items:start}
+.side{background:#071347;border:1px solid #1d3d8f;border-radius:6px;padding:10px}.sa{border-top:3px solid #3ce4fc}.sb{border-top:3px solid #e8554e}
+.side h3{margin:0 0 8px;font-size:16px}.lbl{font-size:11px;letter-spacing:.15em;opacity:.6;margin:8px 0 4px}
+.slot{display:flex;align-items:center;gap:8px;min-height:44px;margin-bottom:5px;padding:2px;border:2px solid transparent;border-radius:6px;font-size:14px}
+.slot.on{border-color:#dca94a;animation:p 1s infinite}@keyframes p{50%{opacity:.45}}
+.ci{width:40px;height:40px;border-radius:6px;object-fit:cover;background:#0a1646;border:1px solid #1d3d8f;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ban .ci{filter:grayscale(1);opacity:.8}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;max-height:62vh;overflow:auto;padding:4px}
+#grid button{padding:3px;background:#0a1646;border:1px solid #1d3d8f;color:#fcfce4;font-size:10px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:2px}
+#grid button img{width:48px;height:48px;border-radius:5px}#grid button:disabled{opacity:.18}
+#now{font-size:18px;font-weight:800;margin-bottom:8px}.hide{display:none!important}
+#links{margin-top:10px;display:grid;gap:8px}#links div{display:flex;gap:8px;align-items:center}#links input{flex:1;min-width:0;font-size:12px}
+@media(max-width:900px){#board{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>Lagos Rift · Draft ao vivo (ADMIN — não suba este arquivo)</h1>
+<div class="row" id="auth"><input id="em" type="email" placeholder="e-mail do admin"><input id="pw" type="password" placeholder="senha"><button id="login">Entrar</button><span id="who"></span></div></header>
+<div id="msg"></div>
+<section id="setup"><div class="row">
+<select id="match"><option value="">Carregue o data.json ou abra o admin.html neste navegador…</option></select>
+<input id="file" type="file" accept=".json"><label style="font-size:13px">Tempo por vez (s) <input id="lim" type="number" min="0" value="30" style="width:70px"></label><label style="font-size:13px"><input id="auto" type="checkbox"> Jogar sozinho quando o tempo acabar</label><button id="start" disabled>Iniciar / continuar draft</button></div>
+<div class="row" style="margin-top:10px"><input id="base" style="flex:1;min-width:260px" placeholder="Endereço do site (ex: https://lagosrift.pages.dev)"><button class="g" id="mk" disabled>Gerar links dos capitães</button></div>
+<div id="links"></div></section>
+<section id="board" class="hide">
+<div class="side sa" id="sa"></div>
+<div><div id="now"></div><div id="clk" style="font-size:28px;font-weight:900;margin-bottom:6px"></div>
+<div class="row" style="margin-bottom:8px"><input id="q" placeholder="Buscar campeão…" style="flex:1"><button class="g" id="skip">Sem ban</button><button class="g" id="undo">Desfazer</button><button class="g" id="force">Forçar início</button><button id="fin">Finalizar</button><button class="r" id="rst">Apagar draft</button></div>
+<div id="grid"></div></div>
+<div class="side sb" id="sb"></div></section>
+<script>
+var C=window.LR_CFG||{},DB=(C.dbUrl||'').replace(/\/+$/,''),KEY=C.apiKey||'';
+var STEPS=[['a','b',0],['b','b',0],['a','b',1],['b','b',1],['a','b',2],['b','b',2],['a','p',0],['b','p',0],['b','p',1],['a','p',1],['a','p',2],['b','p',2],['b','b',3],['a','b',3],['b','b',4],['a','b',4],['b','p',3],['a','p',3],['a','p',4],['b','p',4]];
+var OFF=0,LASTTM,LASTAUTO='';
+var $=function(i){return document.getElementById(i)},tok=null,mail='',pass='',DATA=null,VER=null,NAMES={},IDS=[],D=null,K='',poll=null;
+function msg(t){$('msg').textContent=t||''}
+function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function rnd(n){var a=new Uint8Array(n),s='';crypto.getRandomValues(a);for(var i=0;i<n;i++)s+=(a[i]%36).toString(36);return s}
+async function login(){
+  var r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:mail,password:pass,returnSecureToken:true})});
+  var j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||'falha no login');tok=j.idToken;
+}
+async function put(path,val){
+  var u=function(){return DB+'/lr/'+path+'.json?auth='+tok},o={method:'PUT',body:JSON.stringify(val)};
+  var r=await fetch(u(),o);
+  if(r.status===401&&pass){await login();r=await fetch(u(),o);}
+  if(!r.ok)throw new Error('não consegui salvar ('+r.status+')');
+}
+async function get(path,auth){var r=await fetch(DB+'/lr/'+path+'.json'+(auth?'?auth='+tok:''),{cache:'no-store'});return r.ok?r.json():null}
+$('login').onclick=async function(){
+  if(!DB||!KEY){msg('Preencha dbUrl e apiKey no config.js primeiro.');return}
+  mail=$('em').value.trim();pass=$('pw').value;localStorage.setItem('lr-mail',mail);
+  try{msg('Entrando…');await login();$('who').textContent='✔ '+mail;msg('');$('start').disabled=!DATA;$('mk').disabled=!DATA;setInterval(function(){login().catch(function(){})},50*60*1000)}catch(e){msg('Erro: '+e.message)}
+};
+$('em').value=localStorage.getItem('lr-mail')||'';$('base').value=localStorage.getItem('lr-base')||'';
+function setData(o){
+  if(!o||!o.teams||!o.matches)return;DATA=o;var s=$('match');s.innerHTML='';
+  o.matches.forEach(function(m,i){var op=document.createElement('option');op.value=i;op.textContent=(o.teams[m.a]||{}).n+' x '+(o.teams[m.b]||{}).n;s.appendChild(op)});
+  $('start').disabled=!tok;$('mk').disabled=!tok;
+}
+try{setData(JSON.parse(localStorage.getItem('camp-lol2')||'null'))}catch(e){}
+if(!DATA&&location.protocol.indexOf('http')===0)fetch('data.json').then(function(r){return r.json()}).then(setData).catch(function(){});
+$('file').onchange=function(e){var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{setData(JSON.parse(r.result))}catch(x){msg('data.json inválido')}};r.readAsText(f)};
+fetch('https://ddragon.leagueoflegends.com/api/versions.json').then(function(r){return r.json()}).then(function(v){VER=v[0];return fetch('https://ddragon.leagueoflegends.com/cdn/'+VER+'/data/pt_BR/champion.json')}).then(function(r){return r.json()}).then(function(j){
+  IDS=Object.keys(j.data);IDS.forEach(function(k){NAMES[k]=j.data[k].name});IDS.sort(function(a,b){return NAMES[a].localeCompare(NAMES[b],'pt')});draw();
+}).catch(function(){msg('Não consegui carregar a lista de campeões (internet?).')});
+function arr(x,n){var o=[];for(var i=0;i<n;i++)o.push(x&&x[i]!=null?String(x[i]):'');return o}
+function img(id){return id&&id!=='-'&&VER?'<img class="ci" src="https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/champion/'+encodeURIComponent(id)+'.png">':'<span class="ci">'+(id==='-'?'—':'')+'</span>'}
+function norm(d){d.bans=d.bans||{};d.picks=d.picks||{};['a','b'].forEach(function(s){d.bans[s]=arr(d.bans[s],5);d.picks[s]=arr(d.picks[s],5)});return d}
+function stp(d){for(var i=0;i<20;i++){var t=STEPS[i];if(!(t[1]==='b'?d.bans:d.picks)[t[0]][t[2]])return i}return 20}
+function used(){var u={};['a','b'].forEach(function(s){D.bans[s].concat(D.picks[s]).forEach(function(x){if(x&&x!=='-')u[x]=1})});return u}
+function draw(){
+  if(!D)return;var n=stp(D),c=n<20?STEPS[n]:null;
+  ['a','b'].forEach(function(s){
+    var nm=s==='a'?D.ta:D.tb,h='<h3>'+esc(nm)+' <small>('+(s==='a'?'azul':'vermelho')+')</small></h3><div class="lbl">BANS</div>',i;
+    for(i=0;i<5;i++)h+='<div class="slot ban'+(c&&c[0]===s&&c[1]==='b'&&c[2]===i?' on':'')+'">'+img(D.bans[s][i])+'<span>'+esc(D.bans[s][i]&&D.bans[s][i]!=='-'?NAMES[D.bans[s][i]]||D.bans[s][i]:'')+'</span></div>';
+    h+='<div class="lbl">PICKS</div>';
+    for(i=0;i<5;i++)h+='<div class="slot'+(c&&c[0]===s&&c[1]==='p'&&c[2]===i?' on':'')+'">'+img(D.picks[s][i])+'<span>'+esc(D.picks[s][i]?NAMES[D.picks[s][i]]||D.picks[s][i]:'')+'</span></div>';
+    $('s'+s).innerHTML=h;
+  });
+  var rdy=!D.ready||(D.ready.a===true&&D.ready.b===true);
+  $('force').classList.toggle('hide',rdy);
+  $('now').textContent=!rdy?('Aguardando capitães — '+D.ta+': '+(D.ready.a?'✔ pronto':'⏳')+' · '+D.tb+': '+(D.ready.b?'✔ pronto':'⏳')):c?((c[1]==='b'?'Banimento de ':'Pick de ')+(c[0]==='a'?D.ta:D.tb)+' ('+(n+1)+'/20)'):'Draft completo'+(D.status==='done'?' e finalizado':' — clique em Finalizar');
+  var u=used(),q=$('q').value.trim().toLowerCase(),g='';
+  IDS.forEach(function(id){if(q&&NAMES[id].toLowerCase().indexOf(q)<0)return;g+='<button data-id="'+id+'"'+(u[id]||!c?' disabled':'')+'><img src="https://ddragon.leagueoflegends.com/cdn/'+VER+'/img/champion/'+id+'.png" loading="lazy">'+esc(NAMES[id])+'</button>'});
+  if($('grid').getAttribute('data-sig')!==g+q){$('grid').setAttribute('data-sig',g+q);$('grid').innerHTML=g;}
+  $('skip').disabled=!c||c[1]!=='b';$('undo').disabled=n===0;
+}
+async function setSlot(t,v){var p='pub/drafts/'+K+'/'+(t[1]==='b'?'bans':'picks')+'/'+t[0]+'/'+t[2];await put(p,v)}
+async function choose(id){
+  if(!D)return;var n=stp(D);if(n>=20)return;var t=STEPS[n];(t[1]==='b'?D.bans:D.picks)[t[0]][t[2]]=id;draw();
+  try{await setSlot(t,id);await put('pub/drafts/'+K+'/tm',{'.sv':'timestamp'});if(D.status==='done'){D.status='live';await put('pub/drafts/'+K+'/status','live')}msg('')}catch(e){msg('Erro ao salvar: '+e.message)}
+}
+async function sync(){
+  if(!D)return;var r=await get('pub/drafts/'+K);if(!r)return;if(r.tm){if(LASTTM!==undefined&&r.tm!==LASTTM){var o=r.tm-Date.now();if(Math.abs(o)<600000)OFF=o}LASTTM=r.tm}var st=D.status;D=norm(Object.assign(D,r));if(!D.status)D.status=st;draw();
+}
+$('start').onclick=async function(){
+  var m=DATA.matches[$('match').value];if(!m)return;K=m.a+'-'+m.b;
+  try{
+    var ex=await get('pub/drafts/'+K);
+    D=norm(ex||{ai:m.a,bi:m.b,ta:DATA.teams[m.a].n,tb:DATA.teams[m.b].n,status:'live',ready:{a:false,b:false}});
+    D.ai=m.a;D.bi=m.b;D.ta=DATA.teams[m.a].n;D.tb=DATA.teams[m.b].n;D.status=stp(D)>=20?'done':'live';D.lim=Math.max(0,+$('lim').value||0);
+    await put('pub/drafts/'+K,D);await put('pub/live',D.status==='live'?K:'none');
+  }catch(e){msg('Erro: '+e.message);return}
+  $('board').classList.remove('hide');draw();clearInterval(poll);poll=setInterval(sync,1500);
+};
+$('force').onclick=async function(){if(!D)return;try{await put('pub/drafts/'+K+'/ready/a',true);await put('pub/drafts/'+K+'/ready/b',true);await put('pub/drafts/'+K+'/tm',{'.sv':'timestamp'});D.ready={a:true,b:true};draw()}catch(e){msg(e.message)}};
+$('grid').onclick=function(e){var b=e.target.closest('button');if(b&&!b.disabled)choose(b.getAttribute('data-id'))};
+$('skip').onclick=function(){choose('-')};
+$('undo').onclick=async function(){
+  if(!D)return;var n=stp(D);if(n===0)return;var t=STEPS[n-1];(t[1]==='b'?D.bans:D.picks)[t[0]][t[2]]='';D.status='live';draw();
+  try{await setSlot(t,'');await put('pub/drafts/'+K+'/status','live');await put('pub/live',K)}catch(e){msg(e.message)}
+};
+$('fin').onclick=async function(){if(!D)return;D.status='done';draw();try{await put('pub/drafts/'+K+'/status','done');await put('pub/live','none');msg('Draft finalizado e salvo na partida.')}catch(e){msg(e.message)}};
+$('rst').onclick=async function(){if(!D||!confirm('Apagar o draft desta partida?'))return;try{await put('pub/drafts/'+K,null);await put('pub/live','none')}catch(e){msg(e.message)}clearInterval(poll);D=null;$('board').classList.add('hide')};
+$('q').oninput=draw;
+// ---------- relógio / jogar sozinho ----------
+function remain(){return(!D||!D.lim||!D.tm)?null:Math.max(0,D.lim-(Date.now()+OFF-D.tm)/1000)}
+setInterval(function(){
+  var c=$('clk'),r=(D&&(!D.ready||(D.ready.a===true&&D.ready.b===true))&&D.status!=='done'&&stp(D)<20)?remain():null;
+  if(r===null){c.textContent='';return}c.textContent='⏱ '+Math.ceil(r)+'s';c.style.color=r<=10?'#ff5a5a':'#fcfce4';
+  if(r<=0&&$('auto').checked){
+    var n=stp(D),key=n+'|'+D.tm;if(LASTAUTO===key)return;LASTAUTO=key;
+    var t=STEPS[n];if(t[1]==='b'){choose('-')}else{var u=used(),free=IDS.filter(function(x){return!u[x]});if(free.length)choose(free[Math.floor(Math.random()*free.length)])}
+  }
+},300);
+// ---------- links dos capitães ----------
+$('mk').onclick=async function(){
+  var m=DATA&&DATA.matches[$('match').value];if(!m||!tok)return;var k=m.a+'-'+m.b;
+  var base=$('base').value.trim().replace(/\/+$/,'');if(!base){msg('Informe o endereço do site (onde o pickban.html está hospedado).');return}
+  localStorage.setItem('lr-base',base);
+  try{
+    msg('Gerando links…');var L=await get('sec/links/'+k,true);
+    if(!L){
+      L={};
+      for(var s of ['a','b']){
+        var em='c'+rnd(10)+'@lagosrift.app',pw=rnd(14);
+        var r=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key='+KEY,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:em,password:pw,returnSecureToken:true})});
+        var j=await r.json();if(!r.ok)throw new Error((j.error&&j.error.message)||'não consegui criar o acesso');
+        L[s]={email:em,pass:pw};await put('sec/auth/'+j.localId,{key:k,side:s});
+      }
+      await put('sec/links/'+k,L);
+    }
+    var h='';
+    ['a','b'].forEach(function(s){
+      var url=base+'/pickban.html?m='+k+'&s='+s+'&c='+encodeURIComponent(btoa(L[s].email+':'+L[s].pass));
+      var nm=(DATA.teams[s==='a'?m.a:m.b]||{}).n;
+      h+='<div><b style="min-width:150px">'+(s==='a'?'Azul':'Vermelho')+' · '+esc(nm)+'</b><input readonly value="'+esc(url)+'" onclick="this.select()"><button class="g" onclick="navigator.clipboard.writeText(this.previousElementSibling.value)">Copiar</button></div>';
+    });
+    $('links').innerHTML=h;msg('Links prontos. Mande cada um só para o capitão do time certo.');
+  }catch(e){msg('Erro: '+e.message)}
+};
+</script></body></html>
