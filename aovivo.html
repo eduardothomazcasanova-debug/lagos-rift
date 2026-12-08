@@ -26,7 +26,7 @@ body{font-family:Inter,system-ui,sans-serif;background:radial-gradient(ellipse a
 .picks.a .pk{border-left:5px solid var(--a)}.picks.b .pk{border-right:5px solid var(--b);text-align:right}
 .pk::before{content:"";position:absolute;inset:0;background:linear-gradient(to top,rgba(3,7,30,.92),rgba(3,7,30,.05) 62%)}
 .pk>*{position:relative}.pk i{font-style:normal;font-size:11px;letter-spacing:.2em;opacity:.7}.pk b{font-size:clamp(14px,1.9vw,26px);text-transform:uppercase;text-shadow:0 2px 8px #000}
-.pk.empty{background-image:none}.pk.empty b{opacity:.35}.pk.on{border-color:var(--gold);box-shadow:0 0 18px rgba(220,169,74,.55);animation:p 1.1s infinite}
+.pk.lost b{opacity:.6;color:#ff8a8a}.pk.empty{background-image:none}.pk.empty b{opacity:.35}.pk.on{border-color:var(--gold);box-shadow:0 0 18px rgba(220,169,74,.55);animation:p 1.1s infinite}
 #center{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;background:rgba(7,16,71,.45);border:1px solid var(--line);border-radius:6px;padding:20px}
 #ph{font-size:clamp(20px,2.6vw,40px);font-weight:900;letter-spacing:.06em;text-transform:uppercase}
 #sub{font-size:14px;opacity:.7;letter-spacing:.18em}
@@ -83,7 +83,7 @@ function draw(){
       h+='<div class="bn'+(v&&v!=='-'?' fill':'')+(v==='-'?' skip':'')+(on?' on':'')+'">'+(v&&v!=='-'?'<img src="'+ico(v)+'" alt="">':(v==='-'?'—':''))+'</div>';}
     $('b'+s).innerHTML=h;h='';
     for(i=0;i<5;i++){v=D.picks[s][i];on=c&&c[0]===s&&c[1]==='p'&&c[2]===i;
-      h+='<div class="pk'+(v?'':' empty')+(on?' on':'')+'"'+(v?' style="background-image:url(\''+art(v)+'\')"':'')+'><i>PICK '+(i+1)+'</i><b>'+(v?esc(nm(v)):(on?'Escolhendo…':'—'))+'</b></div>';}
+      h+='<div class="pk'+(v&&v!=='-'?'':' empty')+(v==='-'?' lost':'')+(on?' on':'')+'"'+(v&&v!=='-'?' style="background-image:url(\''+art(v)+'\')"':'')+'><i>PICK '+(i+1)+'</i><b>'+(v==='-'?'Vez perdida':(v?esc(nm(v)):(on?'Escolhendo…':'—')))+'</b></div>';}
     $('p'+s).innerHTML=h;});
   $('ph').textContent=!st?'Aguardando os capitães':c?((c[1]==='b'?'Banindo: ':'Escolhendo: ')+((INFO[c[0]]||{}).n||(c[0]==='a'?D.ta:D.tb))):'Draft finalizado';
   $('sub').textContent=!st?'CONFIRMAÇÃO DOS CAPITÃES':c?(c[1]==='b'?'FASE DE BANS':'FASE DE PICKS')+' · '+(n+1)+'/20':'';
